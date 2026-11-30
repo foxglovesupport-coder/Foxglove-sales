@@ -3310,6 +3310,32 @@ function p8CsvCell(value) {
   if (/^[\s]*[=+@\-\t\r]/.test(str)) str = "'" + str;
   return '"' + str.replace(/"/g, '""') + '"';
 }
+function foxSubmissionCsv(rows, getLabel, getForm) {
+  const base = ["Date","Invoice Number","Client's Name","Employee Name","Payment Genrate in INR","Payment Status","Payment Received in INR","Product","Setup Cost","Quantity","Category","Type","Submission Rate in INR","Delivery Rate in INR","Marketing Rate in INR","MM Light Rate in INR","Utility Rate in INR","Employee Name","Description"];
+  const clean = v => String(v||'').replace(/\s*\[?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\]?/gi,'').trim();
+  const norm = v => clean(v).toLowerCase().replace(/[^a-z0-9]/g,'').replace('paymentgenerate','paymentgenrate');
+  const canonical = new Map(base.map(v=>[norm(v),v]));
+  const extra = new Map();
+  const keyLabels = new Map();
+  for(const r of rows) for(const k of Object.keys(r.answers||{})) {
+    if(keyLabels.has(k)) continue;
+    const label=clean(ownSubLabels[k]||getLabel(k));
+    const n=norm(label);
+    if(!n) { const name='Unlabelled Field '+(extra.size+1); extra.set(norm(name),name); keyLabels.set(k,norm(name)); continue; }
+    if(!canonical.has(n)&&!extra.has(n)) extra.set(n,label);
+    keyLabels.set(k,n);
+  }
+  const headers=[...base,...extra.values()];
+  const lines=[['Entry ID','Form',...headers].map(p8CsvCell).join(',')];
+  for(const r of rows){
+    const values=new Map();
+    for(const [k,v] of Object.entries(r.answers||{})) {
+      const n=keyLabels.get(k); if(!values.has(n)||values.get(n)===''||values.get(n)==null) values.set(n,v);
+    }
+    lines.push([r.id,clean(getForm(r.form_id))||ownSubKnown[r.form_id]||'Form',...headers.map(h=>{const v=values.get(norm(h));return v==null?'':typeof v==='object'?JSON.stringify(v):v;})].map(p8CsvCell).join(','));
+  }
+  return lines;
+}
 async function p8ExportCsv() {
   if (!isManager() || p8State.busy) return;
   // Export exactly the filters currently selected on screen.
@@ -3349,36 +3375,7 @@ async function p8ExportCsv() {
       if (r.error) throw r.error;
       for (const f of r.data || []) fieldMap.set(f.id, f);
     }
-    const keys = [
-      ...new Set(entries.flatMap((x) => Object.keys(x.answers || {}))),
-    ];
-    keys.sort(
-      (a, b) =>
-        (fieldMap.get(a)?.sort_order ?? 999) -
-        (fieldMap.get(b)?.sort_order ?? 999),
-    );
-    const header = [
-      "Submission ID",
-      "Submitted At (IST)",
-      "Form",
-      "Account",
-      "Account ID",
-      ...keys.map((k) => `${fieldMap.get(k)?.label || "Field"} [${k}]`),
-    ];
-    const lines = [header.map(p8CsvCell).join(",")];
-    for (const x of entries) {
-      const row = [
-        x.id,
-        p8Date(x.submitted_at),
-        p8FormName(x.form_id),
-        p8Name(x.submitted_by),
-        x.submitted_by,
-        ...keys.map((k) =>
-          p8Safe(x.answers?.[k]) === "—" ? "" : p8Safe(x.answers?.[k]),
-        ),
-      ];
-      lines.push(row.map(p8CsvCell).join(","));
-    }
+    const lines = foxSubmissionCsv(entries, k => fieldMap.get(k)?.label, id => p8FormName(id));
     const blob = new Blob(["\ufeff", lines.join("\r\n")], {
       type: "text/csv;charset=utf-8",
     });
@@ -3801,5 +3798,5 @@ async function ownSubEdit(row){
   }catch(e){showMessage('ownSubMessage',friendlyError(e));}
 }
 async function ownSubLoad(){const seq=++ownSubSeq,uid=currentUser?.id;ownSubOwner=null;ownSubRows=[];ownSubRender();clearMessage('ownSubMessage');if(!uid||currentProfile?.role!=='user')return;const rows=[];try{for(let offset=0;;offset+=500){const {data,error}=await supabase.from('form_submissions').select('id,form_id,submitted_by,submitted_at,answers').eq('submitted_by',uid).order('submitted_at',{ascending:false}).order('id',{ascending:false}).range(offset,offset+499);if(error)throw error;rows.push(...(data||[]));if((data||[]).length<500)break;}const ids=[...new Set(rows.map(r=>r.form_id))],names={},fields={};for(const id of ids){const [f,k]=await Promise.all([supabase.from('forms').select('id,title').eq('id',id),supabase.from('form_fields').select('id,label').eq('form_id',id)]);for(const x of f.data||[])names[x.id]=x.title;for(const x of k.data||[])fields[x.id]=x.label;}if(seq!==ownSubSeq||currentUser?.id!==uid||currentProfile?.role!=='user')return;ownSubOwner=uid;ownSubRows=rows.filter(r=>r.submitted_by===uid);ownSubNames=names;ownSubFields=fields;p6SubPopulate('ownSubForm',ids.map(id=>({id,title:names[id]||ownSubKnown[id]||'Form '+id})),'All Forms',x=>x.title);p6SubPopulate('ownSubProduct',[...new Set(ownSubRows.map(r=>String(ownSubValue(r,'Product'))).filter(Boolean))].sort().map(id=>({id})),'All Products',x=>x.id);foxPageState.set('ownSub',0);ownSubRender();}catch(e){if(seq===ownSubSeq)showMessage('ownSubMessage',friendlyError(e));}}
-function ownSubExport(){const rows=ownSubFiltered();if(!rows.length)return;const keys=[...new Set(rows.flatMap(r=>Object.keys(r.answers||{})))];const lines=[['Entry ID','Form','Submitted At',...keys.map(k=>`${ownSubFields[k]||ownSubLabels[k]||'Field'} [${k}]`)].map(p8CsvCell).join(',')];for(const r of rows)lines.push([r.id,ownSubNames[r.form_id]||ownSubKnown[r.form_id]||r.form_id,r.submitted_at,...keys.map(k=>r.answers?.[k]??'')].map(p8CsvCell).join(','));const url=URL.createObjectURL(new Blob(['\ufeff',lines.join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='foxglove-own-submissions.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+function ownSubExport(){const rows=ownSubFiltered();if(!rows.length)return;const lines=foxSubmissionCsv(rows,k=>ownSubFields[k],id=>ownSubNames[id]||ownSubKnown[id]||'Form');const url=URL.createObjectURL(new Blob(['\ufeff',lines.join('\r\n')],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='foxglove-own-submissions.csv';document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 $('ownSubRefresh').addEventListener('click',ownSubLoad);$('ownSubExport').addEventListener('click',ownSubExport);for(const id of ['ownSubSearch','ownSubForm','ownSubMonth','ownSubProduct'])$(id).addEventListener(id==='ownSubSearch'?'input':'change',()=>{foxPageState.set('ownSub',0);ownSubRender();});$('ownSubClear').addEventListener('click',()=>{for(const id of ['ownSubSearch','ownSubForm','ownSubMonth','ownSubProduct'])$(id).value='';foxPageState.set('ownSub',0);ownSubRender();});
