@@ -3543,14 +3543,16 @@ function foxRows(id, rows, n, empty) {
   foxPageControls(id, b.closest("table"), rows.length, () => foxRows(id, rows, n, empty));
 }
 let foxRequest = 0;
+let foxMonthlyRates = [], foxMonthlyExpenses = [];
 async function foxRender() {
   const request = ++foxRequest;
   clearMessage("foxMessage");
   try {
-    const range=foxDateRange("fox");
+    const month = $("foxMonth").value;
+    foxRenderMonthlyDetails(month);
     const r = await supabase.rpc("fox_roi_report_range", {
-      p_from: range.from || null, p_to: range.to || null,
-      p_month: $("foxMonth").value ? $("foxMonth").value + "-01" : null,
+      p_from: null, p_to: null,
+      p_month: month ? month + "-01" : null,
       p_employee: $("foxUser").value || null,
       p_product: $("foxProduct").value || null,
       p_client: null,
@@ -3682,9 +3684,18 @@ async function foxRoiLoad() {
           .map((x) => ({ value: x, label: x })),
         label,
       );
+    foxMonthlyRates = rates;
+    foxMonthlyExpenses = expenses;
+    await foxRender();
+  } catch (e) {
+    $("foxMetrics").replaceChildren();
+    showMessage("foxMessage", friendlyError(e) + " — Verify Phase 10 setup.");
+  }
+}
+function foxRenderMonthlyDetails(month) {
     foxRows(
       "foxRatesBody",
-      rates.map((x) => [
+      foxMonthlyRates.filter(x => !month || x.purchase_month.slice(0, 7) === month).map((x) => [
         x.purchase_month.slice(0, 7),
         x.product,
         x.category,
@@ -3696,7 +3707,7 @@ async function foxRoiLoad() {
     );
     foxRows(
       "foxExpensesBody",
-      expenses.map((x) => [
+      foxMonthlyExpenses.filter(x => !month || x.expense_month.slice(0, 7) === month).map((x) => [
         x.expense_name,
         foxMoney(x.amount),
         x.expense_month.slice(0, 7),
@@ -3705,11 +3716,6 @@ async function foxRoiLoad() {
       4,
       "No expenses.",
     );
-    await foxRender();
-  } catch (e) {
-    $("foxMetrics").replaceChildren();
-    showMessage("foxMessage", friendlyError(e) + " — Verify Phase 10 setup.");
-  }
 }
 function foxRoiSetup() {
   for (const id of [
@@ -3717,9 +3723,10 @@ function foxRoiSetup() {
     "foxProduct",
   ])
     $(id).addEventListener("change", foxRender);
-  for(const id of ["foxFrom","foxTo"]) $(id).addEventListener("change",()=>{$("foxMonth").value="";foxRender();});
-  $("foxMonth").addEventListener("change",()=>{$("foxFrom").value=$("foxTo").value="";foxRender();});
-  $("foxDateClear").addEventListener("click",()=>{$("foxFrom").value=$("foxTo").value=$("foxMonth").value="";foxRender();});
+  $("foxMonth").addEventListener("change", () => {
+    for (const id of ["foxRoiRows", "foxMonthlyBody", "foxRatesBody", "foxExpensesBody"]) foxPageState.set(id, 0);
+    foxRender();
+  });
   $("foxRefresh").addEventListener("click", foxRoiLoad);
 }
 foxRoiSetup();
