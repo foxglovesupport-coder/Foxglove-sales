@@ -2968,10 +2968,24 @@ function p6SubPopulate(id, rows, defaultText, textFn) {
   for (const x of rows) p6Option(select, x.id, textFn(x));
   if ([...select.options].some(o => o.value === old)) select.value = old;
 }
+function foxDateRange(prefix) {
+ const from = $(prefix+'From').value, to = $(prefix+'To').value;
+ if (from && to && from > to) throw new Error('From Date must not be after To Date.');
+ return {from,to};
+}
+const foxSalesDateKey='855f002e-ff82-40a1-a8e8-39008e685223';
+const foxPurchaseDateKey='05fc6394-169a-4cbd-811d-bbf2f1664f67';
+const foxDateForms=['cd240eb5-81c7-48d0-8295-9d72561918c6','47ca2077-6351-4b9e-ac70-ae7164f859d1'];
+function foxSubmissionDate(row) {
+ const d=row.answers?.[foxSalesDateKey] || row.answers?.[foxPurchaseDateKey];
+ return d ? String(d).slice(0,10) : new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(row.submitted_at));
+}
+function foxDateMatch(row,range) { const d=foxSubmissionDate(row); return (!range.from||d>=range.from)&&(!range.to||d<=range.to); }
 function p6RenderSubmissions() {
+  let range; try {range=foxDateRange("p6Sub"); clearMessage("p6SubmissionsMessage");} catch(e){p6Msg("p6SubmissionsMessage",e.message);return;}
   const form = $("p6SubForm").value, user = $("p6SubUser").value;
   const entryId = $("p6SubId").value.trim().toLowerCase();
-  const filtered = p6SubAll.filter(x => entryId ? x.id.toLowerCase() === entryId : ((!form || x.form_id === form) && (!user || x.submitted_by === user)));
+  const filtered = p6SubAll.filter(x => foxDateMatch(x,range) && (entryId ? x.id.toLowerCase() === entryId : ((!form || x.form_id === form) && (!user || x.submitted_by === user))));
   const visible = foxPageSlice("submissions", filtered);
   const body = $("p6SubmissionsBody");
   body.replaceChildren();
@@ -2981,7 +2995,7 @@ function p6RenderSubmissions() {
     const tr = document.createElement("tr"),
       formRow = p6SubForms.find(f => f.id === sub.form_id),
       userRow = p6SubUsers.find(u => u.id === sub.submitted_by);
-    for (const v of [formatAuditDate(sub.submitted_at), formRow?.title || "Unknown form", userRow?.full_name || userRow?.email || "Unknown account"]) {
+    for (const v of [foxSubmissionDate(sub), formRow?.title || "Unknown form", userRow?.full_name || userRow?.email || "Unknown account"]) {
       const td = document.createElement("td"); td.textContent = v; tr.appendChild(td);
     }
     const td = document.createElement("td"), details = document.createElement("details"),
@@ -3044,7 +3058,9 @@ function p6Setup() {
   $("p6SubUser").addEventListener("change", p6RenderSubmissions);
   $("p6SubForm").addEventListener("change", p6RenderSubmissions);
   $("p6SubId").addEventListener("input", () => { foxPageState.set("submissions", 0); p6RenderSubmissions(); });
+  for(const id of ["p6SubFrom","p6SubTo"]) $(id).addEventListener("change",()=>{foxPageState.set("submissions",0);p6RenderSubmissions();});
   $("p6SubClear").addEventListener("click", () => {
+    $("p6SubFrom").value = $("p6SubTo").value = "";
     $("p6SubId").value = "";
     $("p6SubUser").value = "";
     $("p6SubForm").value = "";
@@ -3097,6 +3113,13 @@ function p8Query() {
   const f = p8State.filters;
   if (f.form) q = q.eq("form_id", f.form);
   if (f.employee) q = q.eq("submitted_by", f.employee);
+  if(f.from || f.to) {
+    const branch=(id,key)=>`and(form_id.eq.${id}${f.from?`,answers->>${key}.gte.${f.from}`:''}${f.to?`,answers->>${key}.lte.${f.to}`:''})`;
+    const other=[`form_id.not.in.(${foxDateForms.join(',')})`];
+    if(f.from) other.push(`submitted_at.gte.${f.from}T00:00:00+05:30`);
+    if(f.to) {const end=new Date(f.to+'T00:00:00Z');end.setUTCDate(end.getUTCDate()+1);other.push(`submitted_at.lt.${end.toISOString().slice(0,10)}T00:00:00+05:30`);}
+    q=q.or([branch(foxDateForms[0],foxSalesDateKey),branch(foxDateForms[1],foxPurchaseDateKey),`and(${other.join(',')})`].join(','));
+  }
   return q;
 }
 async function p8LoadLookups() {
@@ -3135,10 +3158,11 @@ function p8GetFilters() {
   return {
     form: $("p8Form").value,
     employee: $("p8Employee").value,
+    from: $("p8From").value, to: $("p8To").value,
   };
 }
 function p8ValidateFilters(f) {
-  // Only form and account filters are available.
+  if(f.from && f.to && f.from>f.to) throw new Error("From Date must not be after To Date.");
 }
 function p8Metric(label, value) {
   const box = document.createElement("div");
@@ -3182,7 +3206,7 @@ async function p8LoadReports(reloadLookups = false) {
     for (const entry of rows) {
       const tr = document.createElement("tr");
       for (const value of [
-        p8Date(entry.submitted_at),
+        foxSubmissionDate(entry),
         p8FormName(entry.form_id),
         p8Name(entry.submitted_by),
       ]) {
@@ -3301,6 +3325,7 @@ async function p8Performance() {
   }
 }
 async function p8DistinctFormsSample() {
+  if(!p8State.total) return [];
   const r = await p8Query().range(0, Math.min(p8State.total, 1000) - 1);
   if (r.error) throw r.error;
   return r.data || [];
@@ -3340,6 +3365,7 @@ async function p8ExportCsv() {
   if (!isManager() || p8State.busy) return;
   // Export exactly the filters currently selected on screen.
   const selectedFilters = p8GetFilters();
+  try {p8ValidateFilters(selectedFilters);} catch(e){showMessage("p8Message",e.message);return;}
   if (JSON.stringify(selectedFilters) !== JSON.stringify(p8State.filters)) {
     p8State.filters = selectedFilters;
     p8State.page = 0;
@@ -3444,7 +3470,7 @@ function p8Setup() {
     p8LoadReports();
   });
   $("p8Clear").addEventListener("click", () => {
-    for (const id of ["p8Form", "p8Employee"])
+    for (const id of ["p8Form", "p8Employee", "p8From", "p8To"])
       $(id).value = "";
     p8State.filters = {};
     p8State.page = 0;
@@ -3521,7 +3547,9 @@ async function foxRender() {
   const request = ++foxRequest;
   clearMessage("foxMessage");
   try {
-    const r = await supabase.rpc("fox_roi_report", {
+    const range=foxDateRange("fox");
+    const r = await supabase.rpc("fox_roi_report_range", {
+      p_from: range.from || null, p_to: range.to || null,
       p_month: $("foxMonth").value ? $("foxMonth").value + "-01" : null,
       p_employee: $("foxUser").value || null,
       p_product: $("foxProduct").value || null,
@@ -3556,7 +3584,7 @@ async function foxRender() {
       $("foxMetrics").append(el);
     }
     $("foxScopeNote").textContent = scope
-      ? "SQL-calculated company totals. Expenses deducted once per month."
+      ? (d.partial_period ? "Partial-month range: monthly expenses and net profit are not shown." : "SQL-calculated company totals. Expenses deducted once per month.")
       : "Filtered gross profitability only; company expenses are not allocated.";
     $("foxIssue").textContent = [
       ...d.issues.map(
@@ -3685,11 +3713,13 @@ async function foxRoiLoad() {
 }
 function foxRoiSetup() {
   for (const id of [
-    "foxMonth",
     "foxUser",
     "foxProduct",
   ])
     $(id).addEventListener("change", foxRender);
+  for(const id of ["foxFrom","foxTo"]) $(id).addEventListener("change",()=>{$("foxMonth").value="";foxRender();});
+  $("foxMonth").addEventListener("change",()=>{$("foxFrom").value=$("foxTo").value="";foxRender();});
+  $("foxDateClear").addEventListener("click",()=>{$("foxFrom").value=$("foxTo").value=$("foxMonth").value="";foxRender();});
   $("foxRefresh").addEventListener("click", foxRoiLoad);
 }
 foxRoiSetup();
