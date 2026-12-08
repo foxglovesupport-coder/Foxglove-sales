@@ -1886,3 +1886,6 @@ tbody tr:hover { background-color: rgba(100,116,139,.045); }
 button:focus-visible,a:focus-visible { outline: 2px solid #6486bd; outline-offset: 3px; }
 @media (max-width: 768px) { input,select,textarea { font-size: 16px; } }
 @media (prefers-reduced-motion: reduce) { *,*::before,*::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; } }
+
+.p8-filters,.fox-filters{grid-template-columns:repeat(auto-fit,minmax(155px,1fr));align-items:end;}
+.p6-submission-filters input[type=date]{width:100%;}
