@@ -331,7 +331,7 @@
             <div class="section-heading">
               <div>
                 <h1>Form Submissions</h1>
-                <p class="muted">Review, edit or delete Sales, Product Purchase and Expenses entries. Use the form filter or search by Entry ID.</p>
+                <p class="muted">Filter Sales and Purchase by entry date; other forms by submission date (IST).</p>
               </div>
               <button
                 type="button"
@@ -351,7 +351,7 @@
               <div><label for="p6SubId">Search Submission ID</label><input id="p6SubId" type="search" placeholder="Paste full entry UUID"></div>
               <div><label for="p6SubUser">Filter by User</label><select id="p6SubUser"><option value="">All Users</option></select></div>
               <div><label for="p6SubForm">Filter by Form</label><select id="p6SubForm"><option value="">All Forms</option></select></div>
-              <button type="button" class="secondary-btn" id="p6SubClear">Clear Filters</button>
+              <div><label for="p6SubFrom">From Date</label><input type="date" id="p6SubFrom"></div><div><label for="p6SubTo">To Date</label><input type="date" id="p6SubTo"></div><button type="button" class="secondary-btn" id="p6SubClear">Clear Filters</button>
               <span id="p6SubCount" class="muted" aria-live="polite"></span>
             </div>
             <div class="table-container">
@@ -391,7 +391,7 @@
               <div>
                 <h1>Reports &amp; Analytics</h1>
                 <p class="muted">
-                  Live submission reports, filters and employee performance.
+                  Filter Sales and Purchase by entry date; other forms by submission date (IST).
                 </p>
               </div>
               <button type="button" id="p8Refresh" class="secondary-btn">
@@ -400,7 +400,7 @@
             </div>
             <div id="p8Message" class="message hidden" role="status"></div>
             <div class="p8-panel">
-              <div class="p8-filters">
+              <div class="p8-filters"><div><label for="p8From">From Date</label><input type="date" id="p8From"></div><div><label for="p8To">To Date</label><input type="date" id="p8To"></div>
                 <div>
                   <label for="p8Form">Form</label
                   ><select id="p8Form">
@@ -440,7 +440,7 @@
                 <table>
                   <thead>
                     <tr>
-                      <th>Submitted (IST)</th>
+                      <th>Entry Date</th>
                       <th>Form</th>
                       <th>Account</th>
                       <th>Answers</th>
@@ -474,7 +474,7 @@
             </div>
             <div id="foxMessage" class="message hidden"></div>
             <div class="fox-panel">
-              <div class="fox-filters">
+              <div class="fox-filters"><div><label for="foxFrom">From Date</label><input type="date" id="foxFrom"></div><div><label for="foxTo">To Date</label><input type="date" id="foxTo"></div><div><button type="button" class="secondary-btn" id="foxDateClear">Clear Dates</button></div>
                 <div>
                   <label for="foxMonth">Month</label
                   ><select id="foxMonth">
